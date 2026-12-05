@@ -1,258 +1,400 @@
 package eu.kelosocial.android
 
-import android.Manifest
-import android.content.ContentValues
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+
+private val KeloBlue = Color(0xFF2563FF)
+private val KeloPurple = Color(0xFF8B5CFF)
+private val KeloInk = Color(0xFF17151F)
+private val KeloMuted = Color(0xFF777486)
+private val KeloBackground = Color(0xFFF7F7FC)
+private val KeloGradient = Brush.linearGradient(listOf(KeloBlue, KeloPurple))
 
 class MainActivity : ComponentActivity() {
-    private lateinit var webView: WebView
-    private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
-    private var pendingCaptureUri: Uri? = null
-    private var pendingCaptureIsVideo = false
-    private var captureWaitingForPermission = false
-    private var initialPageLoaded = false
-
-    private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        completeFileChooser(success)
-    }
-
-    private val captureVideo = registerForActivityResult(ActivityResultContracts.CaptureVideo()) { success ->
-        completeFileChooser(success)
-    }
-
-    private val filePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        fileChooserCallback?.onReceiveValue(uris.toTypedArray())
-        clearFileChooser()
-    }
-
-    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && captureWaitingForPermission) {
-            launchCapture(pendingCaptureIsVideo)
-        } else if (captureWaitingForPermission) {
-            Toast.makeText(this, "L'autorisation de la caméra est nécessaire pour prendre une photo ou une vidéo.", Toast.LENGTH_LONG).show()
-            finishFileChooser(null)
-        }
-        captureWaitingForPermission = false
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { !initialPageLoaded }
-        Handler(Looper.getMainLooper()).postDelayed({ initialPageLoaded = true }, 12_000)
         super.onCreate(savedInstanceState)
-        WindowCompat.enableEdgeToEdge(window)
+        enableEdgeToEdge()
+        setContent { KeloSocialApp() }
+    }
+}
 
-        webView = WebView(this).apply {
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                mediaPlaybackRequiresUserGesture = true
-                allowFileAccess = false
-                allowContentAccess = true
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                cacheMode = WebSettings.LOAD_DEFAULT
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                userAgentString = "$userAgentString KeloSocialAndroid/1.0"
-            }
+private enum class KeloTab(val label: String) {
+    HOME("Accueil"), DISCOVER("Découvrir"), REELS("Réel"), MESSAGES("Messages"), PROFILE("Profil")
+}
 
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+@Composable
+private fun KeloSocialApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val session by SecureSessionStore.sessionFlow(context).collectAsStateWithLifecycle(initialValue = SecureSessionStore.read(context))
+    var selectedTab by remember { mutableStateOf(KeloTab.HOME) }
+    var posts by remember { mutableStateOf<List<KeloPost>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var composerOpen by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
 
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    super.onPageFinished(view, url)
-                    initialPageLoaded = true
-                }
+    fun refreshFeed() {
+        scope.launch {
+            loading = true
+            error = null
+            runCatching { AtProtoClient.getKeloFeed() }
+                .onSuccess { posts = it }
+                .onFailure { error = it.message ?: "Impossible de charger le fil." }
+            loading = false
+        }
+    }
 
-                override fun onReceivedError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    error: android.webkit.WebResourceError
-                ) {
-                    super.onReceivedError(view, request, error)
-                    if (request.isForMainFrame) initialPageLoaded = true
-                }
+    LaunchedEffect(session?.did, selectedTab) {
+        if (session != null && (selectedTab == KeloTab.HOME || selectedTab == KeloTab.DISCOVER)) refreshFeed()
+    }
 
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val uri = request.url
-                    val scheme = uri.scheme?.lowercase() ?: return true
-                    if (scheme != "http" && scheme != "https") {
-                        return try {
-                            startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            true
-                        } catch (_: Exception) {
-                            true
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = KeloBlue,
+            secondary = KeloPurple,
+            background = KeloBackground,
+            surface = Color.White,
+            onBackground = KeloInk,
+            onSurface = KeloInk
+        )
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = KeloBackground) {
+            if (session == null) {
+                LoginScreen(
+                    onLogin = { identifier, password ->
+                        scope.launch {
+                            loading = true
+                            error = null
+                            runCatching { AtProtoClient.login(identifier, password) }
+                                .onSuccess { SecureSessionStore.save(context, it) }
+                                .onFailure { error = it.message ?: "Connexion impossible." }
+                            loading = false
                         }
-                    }
-
-                    val host = uri.host?.lowercase() ?: return true
-                    if (isTrustedKeloHost(host)) return false
-
-                    return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        true
-                    } catch (_: Exception) {
-                        true
-                    }
-                }
-            }
-
-            webChromeClient = object : WebChromeClient() {
-                override fun onShowFileChooser(
-                    webView: WebView?,
-                    filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
-                    fileChooserParams: FileChooserParams?
-                ): Boolean {
-                    this@MainActivity.fileChooserCallback?.onReceiveValue(null)
-                    this@MainActivity.fileChooserCallback = filePathCallback
-
-                    val acceptTypes = fileChooserParams?.acceptTypes
-                        ?.filter { it.isNotBlank() }
-                        ?: emptyList()
-                    val wantsVideo = acceptTypes.any { it.startsWith("video/") }
-                    val wantsImage = acceptTypes.any { it.startsWith("image/") } || !wantsVideo
-                    val captureRequested = fileChooserParams?.isCaptureEnabled == true
-
-                    if (captureRequested && (wantsImage || wantsVideo)) {
-                        pendingCaptureIsVideo = wantsVideo
-                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            launchCapture(wantsVideo)
-                        } else {
-                            captureWaitingForPermission = true
-                            cameraPermission.launch(Manifest.permission.CAMERA)
-                        }
-                        return true
-                    }
-
-                    return try {
-                        filePicker.launch(
-                            when {
-                                wantsVideo -> "video/*"
-                                wantsImage -> "image/*"
-                                else -> "*/*"
+                    },
+                    loading = loading,
+                    error = error
+                )
+            } else {
+                Scaffold(
+                    containerColor = KeloBackground,
+                    topBar = {
+                        KeloTopBar(
+                            title = when (selectedTab) {
+                                KeloTab.HOME -> "Accueil"
+                                KeloTab.DISCOVER -> "Découvrir"
+                                KeloTab.REELS -> "Réel"
+                                KeloTab.MESSAGES -> "Messages"
+                                KeloTab.PROFILE -> "Profil"
+                            },
+                            onCompose = { composerOpen = true },
+                            onLogout = {
+                                scope.launch { SecureSessionStore.clear(context) }
                             }
                         )
-                        true
-                    } catch (_: Exception) {
-                        finishFileChooser(null)
-                        Toast.makeText(this@MainActivity, "Impossible d'ouvrir les fichiers.", Toast.LENGTH_SHORT).show()
-                        false
+                    },
+                    bottomBar = {
+                        NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
+                            KeloTab.entries.forEach { tab ->
+                                val icon = when (tab) {
+                                    KeloTab.HOME -> Icons.Default.Home
+                                    KeloTab.DISCOVER -> Icons.Default.Explore
+                                    KeloTab.REELS -> Icons.Default.PlayCircle
+                                    KeloTab.MESSAGES -> Icons.AutoMirrored.Filled.Chat
+                                    KeloTab.PROFILE -> Icons.Default.Person
+                                }
+                                NavigationBarItem(
+                                    selected = selectedTab == tab,
+                                    onClick = { selectedTab = tab },
+                                    icon = { Icon(icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = KeloBlue,
+                                        selectedTextColor = KeloBlue,
+                                        indicatorColor = Color(0xFFECEBFF),
+                                        unselectedIconColor = KeloMuted,
+                                        unselectedTextColor = KeloMuted
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    floatingActionButton = {
+                        if (selectedTab == KeloTab.HOME || selectedTab == KeloTab.DISCOVER) {
+                            FloatingActionButton(
+                                onClick = { composerOpen = true },
+                                containerColor = KeloBlue,
+                                contentColor = Color.White
+                            ) { Icon(Icons.Default.Add, contentDescription = "Créer une publication") }
+                        }
+                    }
+                ) { padding ->
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        modifier = Modifier.padding(padding),
+                        label = "kelo-native-pages"
+                    ) { tab ->
+                        when (tab) {
+                            KeloTab.HOME, KeloTab.DISCOVER -> FeedScreen(
+                                posts = posts,
+                                loading = loading,
+                                error = error,
+                                onRefresh = ::refreshFeed,
+                                onCompose = { composerOpen = true },
+                                discover = tab == KeloTab.DISCOVER
+                            )
+                            KeloTab.REELS -> NativePlaceholder("Réel", "Retrouve les vidéos Kelo Social et les sélections TikTok.", Icons.Default.PlayCircle)
+                            KeloTab.MESSAGES -> NativePlaceholder("Messages", "La messagerie native sera connectée aux conversations AT Protocol.", Icons.AutoMirrored.Filled.Chat)
+                            KeloTab.PROFILE -> ProfileScreen(session, onLogout = { scope.launch { SecureSessionStore.clear(context) } })
+                        }
                     }
                 }
-            }
 
-            if (savedInstanceState == null) {
-                loadUrl("https://kelosocial.eu")
-            } else {
-                restoreState(savedInstanceState)
-            }
-        }
-
-        setContentView(webView)
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (::webView.isInitialized && webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    finish()
+                if (composerOpen) {
+                    AlertDialog(
+                        onDismissRequest = { composerOpen = false },
+                        title = { Text("Nouvelle publication", fontWeight = FontWeight.Bold) },
+                        text = {
+                            OutlinedTextField(
+                                value = draft,
+                                onValueChange = { if (it.length <= 300) draft = it },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                                placeholder = { Text("Quoi de neuf ?") },
+                                supportingText = { Text("${draft.length}/300") }
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = draft.isNotBlank(),
+                                onClick = {
+                                    val text = draft.trim()
+                                    composerOpen = false
+                                    draft = ""
+                                    scope.launch {
+                                        loading = true
+                                        runCatching { AtProtoClient.createPost(session, text) }
+                                            .onSuccess { refreshFeed() }
+                                            .onFailure { error = it.message ?: "Publication impossible." }
+                                        loading = false
+                                    }
+                                }
+                            ) { Text("Publier") }
+                        },
+                        dismissButton = { TextButton(onClick = { composerOpen = false }) { Text("Annuler") } }
+                    )
                 }
             }
-        })
-    }
-
-    private fun isTrustedKeloHost(host: String): Boolean {
-        return host == "kelosocial.eu" ||
-            host.endsWith(".kelosocial.eu") ||
-            host == "kelo-id.eu" ||
-            host.endsWith(".kelo-id.eu")
-    }
-
-    private fun launchCapture(video: Boolean) {
-        val uri = createCaptureUri(video)
-        if (uri == null) {
-            finishFileChooser(null)
-            Toast.makeText(this, "Impossible de préparer le fichier média.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        pendingCaptureUri = uri
-        try {
-            if (video) captureVideo.launch(uri) else takePicture.launch(uri)
-        } catch (_: Exception) {
-            contentResolver.delete(uri, null, null)
-            pendingCaptureUri = null
-            finishFileChooser(null)
-            Toast.makeText(this, "Impossible d'ouvrir la caméra.", Toast.LENGTH_SHORT).show()
         }
     }
+}
 
-    private fun completeFileChooser(success: Boolean) {
-        val uri = pendingCaptureUri
-        if (success && uri != null) {
-            fileChooserCallback?.onReceiveValue(arrayOf(uri))
-            clearFileChooser()
+@Composable
+private fun KeloTopBar(title: String, onCompose: () -> Unit, onLogout: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Color.White).statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(KeloGradient), contentAlignment = Alignment.Center) {
+            Text("K", color = Color.White, fontWeight = FontWeight.Black, fontSize = 23.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Kelo Social", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = KeloInk)
+            Text(title, fontSize = 11.sp, color = KeloMuted)
+        }
+        IconButton(onClick = onCompose) { Icon(Icons.Default.Edit, contentDescription = "Créer", tint = KeloBlue) }
+        IconButton(onClick = onLogout) { Icon(Icons.Default.Logout, contentDescription = "Déconnexion", tint = KeloMuted) }
+    }
+}
+
+@Composable
+private fun LoginScreen(onLogin: (String, String) -> Unit, loading: Boolean, error: String?) {
+    var identifier by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF1F2FF), Color.White, Color(0xFFF9F3FF))))) {
+        Column(
+            modifier = Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.size(78.dp).clip(RoundedCornerShape(25.dp)).background(KeloGradient), contentAlignment = Alignment.Center) {
+                Text("K", color = Color.White, fontWeight = FontWeight.Black, fontSize = 48.sp)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Kelo Social", fontSize = 30.sp, fontWeight = FontWeight.Black, color = KeloInk)
+            Text("Votre réseau, vos choix.", color = KeloMuted, fontSize = 14.sp)
+            Spacer(Modifier.height(34.dp))
+            Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(5.dp)) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Connexion", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = KeloInk)
+                    Text("Connectez-vous à votre compte AT Protocol.", fontSize = 13.sp, color = KeloMuted)
+                    OutlinedTextField(
+                        value = identifier,
+                        onValueChange = { identifier = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("E-mail ou identifiant") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Mot de passe ou mot de passe d'application") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Button(
+                        onClick = { onLogin(identifier.trim(), password) },
+                        enabled = identifier.isNotBlank() && password.isNotBlank() && !loading,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        if (loading) CircularProgressIndicator(Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp)
+                        else Text("Se connecter", fontWeight = FontWeight.Bold)
+                    }
+                    Text("La connexion Kelo ID et les autres méthodes seront intégrées dans les prochaines étapes.", color = KeloMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedScreen(
+    posts: List<KeloPost>,
+    loading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onCompose: () -> Unit,
+    discover: Boolean
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (discover) "À découvrir" else "Ton fil", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = KeloInk)
+                Text(if (discover) "Les tendances de la communauté" else "Les dernières publications", color = KeloMuted, fontSize = 12.sp)
+            }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "Actualiser") }
+        }
+        if (loading && posts.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = KeloBlue) }
+        } else if (error != null && posts.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Default.CloudOff, contentDescription = null, tint = KeloMuted, modifier = Modifier.size(42.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(error, color = KeloMuted)
+                TextButton(onClick = onRefresh) { Text("Réessayer") }
+            }
+        } else if (posts.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Aucune publication à afficher pour le moment.", color = KeloMuted) }
         } else {
-            if (uri != null) contentResolver.delete(uri, null, null)
-            finishFileChooser(null)
+            LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(posts, key = { it.uri }) { post -> PostCard(post) }
+            }
         }
-        pendingCaptureUri = null
     }
+}
 
-    private fun finishFileChooser(value: Array<Uri>?) {
-        fileChooserCallback?.onReceiveValue(value)
-        clearFileChooser()
-        pendingCaptureUri = null
-    }
-
-    private fun clearFileChooser() {
-        fileChooserCallback = null
-        pendingCaptureUri = null
-        captureWaitingForPermission = false
-    }
-
-    private fun createCaptureUri(video: Boolean): Uri? {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "kelo_" + System.currentTimeMillis() + if (video) ".mp4" else ".jpg")
-            put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/jpeg")
+@Composable
+private fun PostCard(post: KeloPost) {
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(1.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(KeloGradient), contentAlignment = Alignment.Center) {
+                    Text(post.displayName.firstOrNull()?.uppercase() ?: "K", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(post.displayName, fontWeight = FontWeight.Bold, color = KeloInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("@${post.handle}", color = KeloMuted, fontSize = 12.sp, maxLines = 1)
+                }
+                Icon(Icons.Default.MoreHoriz, contentDescription = "Plus", tint = KeloMuted)
+            }
+            Spacer(Modifier.height(13.dp))
+            Text(post.text, color = KeloInk, fontSize = 15.sp, lineHeight = 22.sp)
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = Color(0xFFF0EFF5))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                PostMetric(Icons.Default.FavoriteBorder, post.likes.toString())
+                PostMetric(Icons.AutoMirrored.Filled.Chat, post.replies.toString())
+                PostMetric(Icons.AutoMirrored.Filled.Send, "Partager")
+                PostMetric(Icons.Default.BookmarkBorder, "Enregistrer")
+            }
         }
-        val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        return contentResolver.insert(collection, values)
     }
+}
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        if (::webView.isInitialized) webView.saveState(outState)
-        super.onSaveInstanceState(outState)
+@Composable
+private fun PostMetric(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 5.dp)) {
+        Icon(icon, contentDescription = null, tint = KeloMuted, modifier = Modifier.size(17.dp))
+        Text(label, color = KeloMuted, fontSize = 11.sp)
     }
+}
 
-    override fun onDestroy() {
-        if (::webView.isInitialized) {
-            webView.stopLoading()
-            webView.webChromeClient = null
-            webView.webViewClient = WebViewClient()
-            webView.destroy()
+@Composable
+private fun ProfileScreen(session: KeloSession, onLogout: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.size(86.dp).clip(CircleShape).background(KeloGradient), contentAlignment = Alignment.Center) {
+            Text(session.handle.take(1).uppercase(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         }
-        fileChooserCallback?.onReceiveValue(null)
-        fileChooserCallback = null
-        super.onDestroy()
+        Spacer(Modifier.height(16.dp))
+        Text("@${session.handle}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = KeloInk)
+        Text(session.did, color = KeloMuted, fontSize = 10.sp)
+        Spacer(Modifier.height(24.dp))
+        OutlinedButton(onClick = onLogout) { Icon(Icons.Default.Logout, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Se déconnecter") }
+    }
+}
+
+@Composable
+private fun NativePlaceholder(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(88.dp).clip(RoundedCornerShape(28.dp)).background(KeloGradient), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = KeloInk)
+        Spacer(Modifier.height(8.dp))
+        Text(description, color = KeloMuted, fontSize = 14.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("Interface native en cours de développement", color = KeloPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
