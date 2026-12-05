@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
-import android.webkit.SafeBrowsingResponse
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -110,7 +109,7 @@ private fun KeloWebsiteView(
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
-            WebView(ctx).apply {
+            WebView(ctx).apply webViewInit@ {
                 webView = this
                 onWebViewReady(this)
 
@@ -131,7 +130,7 @@ private fun KeloWebsiteView(
 
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
+                    setAcceptThirdPartyCookies(this@webViewInit, true)
                 }
 
                 webViewClient = object : WebViewClient() {
