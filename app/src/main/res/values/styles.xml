@@ -10,7 +10,6 @@
     </style>
     <style name="Theme.KeloSocial.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/kelo_white</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_kelo_logo</item>
         <item name="postSplashScreenTheme">@style/Theme.KeloSocial</item>
     </style>
 </resources>
