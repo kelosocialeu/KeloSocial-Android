@@ -1,49 +1,49 @@
 # Kelo Social Android
 
-Application Android officielle de Kelo Social.
+Application Android native officielle de Kelo Social.
 
-- Site : https://kelosocial.eu
+- Site de référence : https://kelosocial.eu
 - PDS : https://pds.kelosocial.eu
-- Kelo ID : https://kelo-id.eu
-- Protocole : AT Protocol
+- Identité : AT Protocol
 - Langage : Kotlin
-- Architecture : application Android native avec conteneur WebView sécurisé pour partager l'interface et les fonctionnalités du site
+- Interface : Jetpack Compose
+- Réseau : client XRPC natif avec OkHttp
+- Sessions : chiffrement AES-GCM avec clé conservée dans Android Keystore
 
-## Objectif
+## Architecture
 
-L'application charge l'expérience Kelo Social du site officiel dans une application Android dédiée. Les écrans, les flux, les comptes et les fonctionnalités métier restent ainsi cohérents avec la version web, sans maintenir une seconde implémentation du réseau social.
+Cette application est une application Android native. Elle ne charge pas le site web et n'utilise pas de WebView.
 
-L'enveloppe Android fournit les intégrations propres au téléphone :
-- écran de lancement Android avec le logo Kelo Social ;
-- icône et nom de l'application ;
-- navigation retour Android dans l'historique de l'application ;
-- sélection de photos et de vidéos depuis le téléphone ;
-- capture photo/vidéo via l'application caméra du téléphone, avec demande de permission au moment nécessaire ;
-- conservation de l'état de navigation lors d'une rotation ;
-- ouverture des liens externes dans le navigateur, tout en gardant les domaines Kelo Social et Kelo ID dans l'application ;
-- cookies et stockage local nécessaires à la session ;
-- blocage du contenu HTTP non sécurisé.
+L'interface Android est construite avec Jetpack Compose. Les échanges avec le PDS et l'AppView passent par un client Kotlin natif.
 
-## Développement dans Android Studio
+## État du portage
 
-1. Cloner ou télécharger ce dépôt.
+Cette première base native comprend :
+- écran de connexion natif avec identifiant et mot de passe ;
+- authentification AT Protocol via `com.atproto.server.createSession` sur le PDS Kelo ;
+- stockage chiffré des jetons de session avec Android Keystore ;
+- navigation native inférieure : Accueil, Découvrir, Réel, Messages et Profil ;
+- chargement du générateur de fil Kelo Social « Moyen » via l'AppView publique ;
+- affichage natif des publications ;
+- création de publications texte via `com.atproto.repo.createRecord` ;
+- écran de lancement Android avec le logo Kelo Social.
+
+Les écrans Réel, Messages et plusieurs fonctions des publications sont encore des étapes de portage : ils ne sont pas déclarés opérationnels à ce stade. La connexion Kelo ID par QR/code, les médias, les interactions (j'aime, réponses, reposts), les notifications, les profils complets, la recherche, les paramètres, la modération et les autres fonctions du site doivent être portés et testés avant de considérer l'application comme équivalente à la version web.
+
+## Développement
+
+1. Cloner le dépôt.
 2. Ouvrir le dossier racine dans Android Studio.
 3. Synchroniser Gradle.
-4. Lancer la configuration `app` sur un émulateur ou un téléphone Android.
+4. Lancer la configuration `app` sur un appareil ou un émulateur.
 
-Le projet utilise Kotlin et AndroidX. L'application cible Android 15/API 36 et prend en charge Android 8.0/API 26 et versions ultérieures.
-
-## Permissions
-
-- Internet : indispensable pour accéder à Kelo Social.
-- Caméra : demandée uniquement lorsque l'utilisateur choisit une capture photo ou vidéo.
-- Notifications push : pas encore raccordées. Aucune permission de notification n'est demandée tant que le transport natif n'est pas intégré et testable.
-
-Les médias sélectionnés utilisent le sélecteur système Android. L'application ne demande pas un accès permanent à toute la galerie.
+- Android minimum : API 26 (Android 8.0).
+- SDK de compilation : API 36.
+- Compilation debug : `gradle assembleDebug`.
 
 ## Sécurité
 
-- Aucun secret, token privé ou identifiant d'administration ne doit être commité dans ce dépôt.
-- La navigation intégrée est limitée aux domaines Kelo Social et Kelo ID.
-- Les autres liens web sont ouverts dans le navigateur externe.
-- L'accès au contenu non chiffré est désactivé.
+- Les jetons de session sont chiffrés avec AES-GCM ; la clé AES est stockée dans Android Keystore.
+- Aucun secret d'administration ou jeton privé ne doit être ajouté au dépôt.
+- Le trafic réseau est HTTPS uniquement.
+- Les mots de passe ne sont pas conservés après la connexion.
