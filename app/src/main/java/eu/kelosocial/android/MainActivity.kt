@@ -73,6 +73,7 @@ private fun KeloSocialApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var composerOpen by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    val activeSession = session
 
     fun refreshFeed() {
         scope.launch {
@@ -100,7 +101,7 @@ private fun KeloSocialApp() {
         )
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = KeloBackground) {
-            if (session == null) {
+            if (activeSession == null) {
                 AnimatedContent(targetState = authPage, label = "auth-navigation") { page ->
                     when (page) {
                         AuthPage.WELCOME -> WelcomeScreen(
@@ -198,7 +199,7 @@ private fun KeloSocialApp() {
                             )
                             KeloTab.REELS -> NativePlaceholder("Réel", "Retrouve les vidéos Kelo Social et les sélections TikTok.", Icons.Default.PlayCircle)
                             KeloTab.MESSAGES -> NativePlaceholder("Messages", "La messagerie native sera connectée aux conversations AT Protocol.", Icons.AutoMirrored.Filled.Chat)
-                            KeloTab.PROFILE -> ProfileScreen(session, onLogout = { scope.launch { SecureSessionStore.clear(context) } })
+                            KeloTab.PROFILE -> ProfileScreen(activeSession, onLogout = { scope.launch { SecureSessionStore.clear(context) } })
                         }
                     }
                 }
@@ -225,7 +226,7 @@ private fun KeloSocialApp() {
                                     draft = ""
                                     scope.launch {
                                         loading = true
-                                        runCatching { AtProtoClient.createPost(session, text) }
+                                        runCatching { AtProtoClient.createPost(activeSession, text) }
                                             .onSuccess { refreshFeed() }
                                             .onFailure { error = it.message ?: "Publication impossible." }
                                         loading = false
