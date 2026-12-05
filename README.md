@@ -1,36 +1,36 @@
 # Kelo Social Android
 
-Application Android native officielle de Kelo Social.
+Application Android officielle de Kelo Social, utilisant le site web officiel dans une WebView Android.
 
-- Site de référence : https://kelosocial.eu
+- Site chargé : https://kelosocial.eu
 - PDS : https://pds.kelosocial.eu
-- Identité : AT Protocol
-- Langage : Kotlin
-- Interface : Jetpack Compose
-- Réseau : client XRPC natif avec OkHttp
-- Sessions : chiffrement AES-GCM avec clé conservée dans Android Keystore
+- Identité et authentification : gérées par le site Kelo Social et ses services existants
+- Application : Android / Kotlin
+- Affichage : Android WebView
+- Cookies : gérés par Android WebView et conservés entre les lancements de l'application
 
-## Architecture
+## Fonctionnement
 
-Cette application est une application Android native. Elle ne charge pas le site web et n'utilise pas de WebView.
+Au premier lancement, l'application ouvre directement le site Kelo Social. L'utilisateur retrouve donc le véritable parcours du site : page d'accueil, connexion, inscription, Kelo ID et les autres mécanismes disponibles sur le site.
 
-L'interface Android est construite avec Jetpack Compose. Les échanges avec le PDS et l'AppView passent par un client Kotlin natif.
+L'application ne réimplémente pas l'authentification. Les formulaires, sessions, contrôles d'accès, protections et règles de sécurité restent ceux du site et de ses services. Les cookies du site sont conservés par Android WebView pour permettre à l'utilisateur de rester connecté lors des ouvertures suivantes, selon la durée de session et les règles de sécurité définies par Kelo Social.
 
-## État du portage
+Les domaines HTTPS Kelo Social et Kelo ID restent dans la WebView pour préserver les parcours de connexion et les redirections. Les autres liens HTTP(S) s'ouvrent dans le navigateur externe.
 
-Cette première base native comprend :
-- écran de connexion natif avec identifiant et mot de passe ;
-- authentification AT Protocol via `com.atproto.server.createSession` sur le PDS Kelo ;
-- stockage chiffré des jetons de session avec Android Keystore ;
-- navigation native inférieure : Accueil, Découvrir, Réel, Messages et Profil ;
-- chargement du générateur de fil Kelo Social « Moyen » via l'AppView publique ;
-- affichage natif des publications ;
-- création de publications texte via `com.atproto.repo.createRecord` ;
-- écran de lancement Android avec le logo Kelo Social.
+## Fonctions Android
 
-Les écrans Réel, Messages et plusieurs fonctions des publications sont encore des étapes de portage : ils ne sont pas déclarés opérationnels à ce stade. La connexion Kelo ID par QR/code, les médias, les interactions (j'aime, réponses, reposts), les notifications, les profils complets, la recherche, les paramètres, la modération et les autres fonctions du site doivent être portés et testés avant de considérer l'application comme équivalente à la version web.
+- écran de démarrage Android avec identité Kelo Social ;
+- chargement du site officiel en HTTPS ;
+- JavaScript et stockage DOM activés pour le fonctionnement normal du site ;
+- cookies de première et troisième partie activés pour les flux de connexion ;
+- navigation retour Android dans l'historique du site ;
+- sélection de plusieurs images et vidéos pour les formulaires d'envoi de médias ;
+- blocage du contenu mixte HTTP dans les pages HTTPS ;
+- accès fichiers locaux désactivé dans les paramètres WebView ;
+- navigation sécurisée activée ;
+- synchronisation des cookies lors de la mise en arrière-plan.
 
-## Développement
+## Compilation
 
 1. Cloner le dépôt.
 2. Ouvrir le dossier racine dans Android Studio.
@@ -41,9 +41,8 @@ Les écrans Réel, Messages et plusieurs fonctions des publications sont encore 
 - SDK de compilation : API 36.
 - Compilation debug : `gradle assembleDebug`.
 
-## Sécurité
+## Limites à tester
 
-- Les jetons de session sont chiffrés avec AES-GCM ; la clé AES est stockée dans Android Keystore.
-- Aucun secret d'administration ou jeton privé ne doit être ajouté au dépôt.
-- Le trafic réseau est HTTPS uniquement.
-- Les mots de passe ne sont pas conservés après la connexion.
+Les fonctionnalités applicatives disponibles dépendent du site web et des capacités WebView Android. Les parcours d'authentification, Kelo ID, les médias, les liens externes, les notifications push et les éventuelles fonctions nécessitant des permissions Android doivent être testés sur un appareil réel.
+
+Cette application utilise le site officiel : toute correction ou évolution du site est ainsi disponible dans l'application sans devoir réécrire les écrans Android.
