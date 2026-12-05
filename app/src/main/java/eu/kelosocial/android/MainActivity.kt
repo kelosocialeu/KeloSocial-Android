@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -30,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCaptureUri: Uri? = null
     private var pendingCaptureIsVideo = false
     private var captureWaitingForPermission = false
+    private var initialPageLoaded = false
 
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         completeFileChooser(success)
@@ -57,7 +60,9 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { !initialPageLoaded }
+        Handler(Looper.getMainLooper()).postDelayed({ initialPageLoaded = true }, 12_000)
         super.onCreate(savedInstanceState)
         WindowCompat.enableEdgeToEdge(window)
         createNotificationChannel()
@@ -81,6 +86,20 @@ class MainActivity : ComponentActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    initialPageLoaded = true
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request.isForMainFrame) initialPageLoaded = true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     val scheme = uri.scheme?.lowercase() ?: return true
