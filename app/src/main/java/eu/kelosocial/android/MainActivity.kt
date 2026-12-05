@@ -1,6 +1,8 @@
 package eu.kelosocial.android
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -53,6 +55,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class AuthPage { WELCOME, LOGIN }
+
 private enum class KeloTab(val label: String) {
     HOME("Accueil"), DISCOVER("Découvrir"), REELS("Réel"), MESSAGES("Messages"), PROFILE("Profil")
 }
@@ -63,6 +67,7 @@ private fun KeloSocialApp() {
     val scope = rememberCoroutineScope()
     val session by SecureSessionStore.sessionFlow(context).collectAsStateWithLifecycle(initialValue = SecureSessionStore.read(context))
     var selectedTab by remember { mutableStateOf(KeloTab.HOME) }
+    var authPage by remember { mutableStateOf(AuthPage.WELCOME) }
     var posts by remember { mutableStateOf<List<KeloPost>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -96,20 +101,32 @@ private fun KeloSocialApp() {
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = KeloBackground) {
             if (session == null) {
-                LoginScreen(
-                    onLogin = { identifier, password ->
-                        scope.launch {
-                            loading = true
-                            error = null
-                            runCatching { AtProtoClient.login(identifier, password) }
-                                .onSuccess { SecureSessionStore.save(context, it) }
-                                .onFailure { error = it.message ?: "Connexion impossible." }
-                            loading = false
-                        }
-                    },
-                    loading = loading,
-                    error = error
-                )
+                AnimatedContent(targetState = authPage, label = "auth-navigation") { page ->
+                    when (page) {
+                        AuthPage.WELCOME -> WelcomeScreen(
+                            onLogin = { error = null; authPage = AuthPage.LOGIN },
+                            onSignup = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://kelosocial.eu/signup"))
+                                context.startActivity(intent)
+                            }
+                        )
+                        AuthPage.LOGIN -> LoginScreen(
+                            onBack = { error = null; authPage = AuthPage.WELCOME },
+                            onLogin = { identifier, password ->
+                                scope.launch {
+                                    loading = true
+                                    error = null
+                                    runCatching { AtProtoClient.login(identifier, password) }
+                                        .onSuccess { SecureSessionStore.save(context, it) }
+                                        .onFailure { error = it.message ?: "Connexion impossible." }
+                                    loading = false
+                                }
+                            },
+                            loading = loading,
+                            error = error
+                        )
+                    }
+                }
             } else {
                 Scaffold(
                     containerColor = KeloBackground,
@@ -244,30 +261,103 @@ private fun KeloTopBar(title: String, onCompose: () -> Unit, onLogout: () -> Uni
 }
 
 @Composable
-private fun LoginScreen(onLogin: (String, String) -> Unit, loading: Boolean, error: String?) {
+private fun WelcomeScreen(onLogin: () -> Unit, onSignup: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFFF0F1FF), Color.White, Color(0xFFF8F1FF)))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier.size(104.dp).clip(RoundedCornerShape(30.dp)).background(KeloGradient),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("K", color = Color.White, fontWeight = FontWeight.Black, fontSize = 64.sp)
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("Kelo Social", fontSize = 34.sp, fontWeight = FontWeight.Black, color = KeloInk)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Votre réseau, vos choix.",
+                color = KeloMuted,
+                fontSize = 16.sp
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Retrouvez votre communauté sur un réseau social ouvert, fédéré et pensé pour vous.",
+                color = KeloMuted,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(Modifier.height(38.dp))
+            Button(
+                onClick = onLogin,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(17.dp)
+            ) {
+                Text("Se connecter", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onSignup,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(17.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = KeloBlue)
+            ) {
+                Text("Créer un compte", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Propulsé par l’AT Protocol", color = KeloMuted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    onBack: () -> Unit,
+    onLogin: (String, String) -> Unit,
+    loading: Boolean,
+    error: String?
+) {
     var identifier by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF1F2FF), Color.White, Color(0xFFF9F3FF))))) {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFFF1F2FF), Color.White, Color(0xFFF9F3FF)))
+        )
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(Modifier.size(78.dp).clip(RoundedCornerShape(25.dp)).background(KeloGradient), contentAlignment = Alignment.Center) {
-                Text("K", color = Color.White, fontWeight = FontWeight.Black, fontSize = 48.sp)
+            Box(
+                Modifier.size(66.dp).clip(RoundedCornerShape(21.dp)).background(KeloGradient),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("K", color = Color.White, fontWeight = FontWeight.Black, fontSize = 40.sp)
             }
-            Spacer(Modifier.height(18.dp))
-            Text("Kelo Social", fontSize = 30.sp, fontWeight = FontWeight.Black, color = KeloInk)
-            Text("Votre réseau, vos choix.", color = KeloMuted, fontSize = 14.sp)
-            Spacer(Modifier.height(34.dp))
-            Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(5.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Text("Bienvenue sur Kelo Social", fontSize = 25.sp, fontWeight = FontWeight.Black, color = KeloInk)
+            Text("Connectez-vous à votre compte", color = KeloMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(28.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(5.dp)
+            ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Connexion", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = KeloInk)
-                    Text("Connectez-vous à votre compte AT Protocol.", fontSize = 13.sp, color = KeloMuted)
                     OutlinedTextField(
                         value = identifier,
                         onValueChange = { identifier = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("E-mail ou identifiant") },
+                        label = { Text("Adresse e-mail ou identifiant") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                     )
@@ -275,23 +365,27 @@ private fun LoginScreen(onLogin: (String, String) -> Unit, loading: Boolean, err
                         value = password,
                         onValueChange = { password = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Mot de passe ou mot de passe d'application") },
+                        label = { Text("Mot de passe") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
-                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    if (error != null) {
+                        Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
                     Button(
                         onClick = { onLogin(identifier.trim(), password) },
                         enabled = identifier.isNotBlank() && password.isNotBlank() && !loading,
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        if (loading) CircularProgressIndicator(Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp)
-                        else Text("Se connecter", fontWeight = FontWeight.Bold)
+                        if (loading) CircularProgressIndicator(
+                            Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp
+                        ) else Text("Se connecter", fontWeight = FontWeight.Bold)
                     }
-                    Text("La connexion Kelo ID et les autres méthodes seront intégrées dans les prochaines étapes.", color = KeloMuted, fontSize = 11.sp)
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            TextButton(onClick = onBack) { Text("Retour") }
         }
     }
 }
