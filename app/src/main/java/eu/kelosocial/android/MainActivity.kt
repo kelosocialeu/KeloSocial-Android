@@ -2,7 +2,6 @@ package eu.kelosocial.android
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -53,7 +52,6 @@ class MainActivity : ComponentActivity() {
         keloWebView?.apply {
             stopLoading()
             webChromeClient = null
-            webViewClient = null
             destroy()
         }
         keloWebView = null
