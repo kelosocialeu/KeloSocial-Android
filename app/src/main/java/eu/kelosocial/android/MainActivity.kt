@@ -119,28 +119,6 @@ private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
                 settings.allowContentAccess = true
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String) {
-                        super.onPageFinished(view, url)
-                        if (url.substringBefore("?").substringBefore("#").trimEnd('/') == "https://kelosocial.eu") {
-                            view.evaluateJavascript(
-                                """
-                                (function() {
-                                  var style = document.getElementById('kelo-android-clean-home');
-                                  if (!style) {
-                                    style = document.createElement('style');
-                                    style.id = 'kelo-android-clean-home';
-                                    style.textContent =
-                                      'header.sticky.top-0.z-50{display:none!important}' +
-                                      'div.mb-6.inline-flex.items-center.gap-2.rounded-full{display:none!important}';
-                                    document.head.appendChild(style);
-                                  }
-                                })();
-                                """.trimIndent(),
-                                null
-                            )
-                        }
-                    }
-
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: WebResourceRequest
