@@ -13,10 +13,6 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,14 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
 import kotlinx.coroutines.delay
 
 private const val KELO_URL = "https://kelosocial.eu"
@@ -53,26 +46,15 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            KeloApp(
-                onWebViewCreated = { webView -> keloWebView = webView }
-            )
+            KeloApp(onWebViewCreated = { webView -> keloWebView = webView })
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val webView = keloWebView
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    finish()
-                }
+                if (webView != null && webView.canGoBack()) webView.goBack() else finish()
             }
         })
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        keloWebView?.saveState(outState)
-        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -89,62 +71,27 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun KeloApp(onWebViewCreated: (WebView) -> Unit) {
     var showWebsite by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        // Keep the animated brand screen visible briefly, but never block startup on the CDN.
-        delay(2600)
+        // Temporary plain logo screen; the custom animation can be added later.
+        delay(900)
         showWebsite = true
     }
 
-    androidx.compose.animation.Crossfade(
-        targetState = showWebsite,
-        animationSpec = tween(durationMillis = 450),
-        label = "startup-to-website"
-    ) { websiteVisible ->
-        if (websiteVisible) {
-            KeloWebViewScreen(onWebViewCreated)
-        } else {
-            KeloSplashScreen()
+    if (showWebsite) {
+        KeloWebViewScreen(onWebViewCreated)
+    } else {
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = KELO_LOGO_URL,
+                contentDescription = "Logo Kelo Social",
+                modifier = Modifier.size(156.dp),
+                contentScale = ContentScale.Fit
+            )
         }
-    }
-}
-
-@Composable
-private fun KeloSplashScreen() {
-    var logoReady by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (logoReady) 1f else 0.82f,
-        animationSpec = tween(850, easing = FastOutSlowInEasing),
-        label = "logo-scale"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (logoReady) 1f else 0.25f,
-        animationSpec = tween(850),
-        label = "logo-alpha"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White),
-        contentAlignment = Alignment.Center
-    ) {
-        AsyncImage(
-            model = KELO_LOGO_URL,
-            contentDescription = "Kelo Social",
-            modifier = Modifier
-                .size(156.dp)
-                .scale(scale)
-                .graphicsLayer { this.alpha = alpha },
-            contentScale = ContentScale.Fit,
-            onState = { state ->
-                when (state) {
-                    is AsyncImagePainter.State.Success -> {
-                        logoReady = true
-                    }
-                    else -> Unit
-                }
-            }
-        )
     }
 }
 
@@ -172,6 +119,28 @@ private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
                 settings.allowContentAccess = true
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        super.onPageFinished(view, url)
+                        if (url.substringBefore("?").substringBefore("#").trimEnd('/') == "https://kelosocial.eu") {
+                            view.evaluateJavascript(
+                                """
+                                (function() {
+                                  var style = document.getElementById('kelo-android-clean-home');
+                                  if (!style) {
+                                    style = document.createElement('style');
+                                    style.id = 'kelo-android-clean-home';
+                                    style.textContent =
+                                      'header.sticky.top-0.z-50{display:none!important}' +
+                                      'div.mb-6.inline-flex.items-center.gap-2.rounded-full{display:none!important}';
+                                    document.head.appendChild(style);
+                                  }
+                                })();
+                                """.trimIndent(),
+                                null
+                            )
+                        }
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: WebResourceRequest
