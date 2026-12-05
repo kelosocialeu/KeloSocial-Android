@@ -67,7 +67,7 @@ private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
-            WebView(context).apply {
+            WebView(context).apply webView@{
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
@@ -80,7 +80,7 @@ private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
                 settings.allowContentAccess = true
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
+                    setAcceptThirdPartyCookies(this@webView, true)
                 }
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
