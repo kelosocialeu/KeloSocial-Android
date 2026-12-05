@@ -37,7 +37,7 @@ Le projet utilise Kotlin et AndroidX. L'application cible Android 15/API 36 et p
 
 - Internet : indispensable pour accéder à Kelo Social.
 - Caméra : demandée uniquement lorsque l'utilisateur choisit une capture photo ou vidéo.
-- Notifications : permission Android 13+ et canal de notification préparés. Le transport des notifications push natives devra être raccordé au service de notifications de production avant d'annoncer cette fonction comme opérationnelle.
+- Notifications push : pas encore raccordées. Aucune permission de notification n'est demandée tant que le transport natif n'est pas intégré et testable.
 
 Les médias sélectionnés utilisent le sélecteur système Android. L'application ne demande pas un accès permanent à toute la galerie.
 
