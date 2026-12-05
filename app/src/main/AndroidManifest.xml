@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:theme="@style/Theme.KeloSocial.Starting"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="Kelo Social"
         android:allowBackup="false"
         android:supportsRtl="true"
