@@ -1,13 +1,10 @@
 package eu.kelosocial.android
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -57,16 +54,12 @@ class MainActivity : ComponentActivity() {
         captureWaitingForPermission = false
     }
 
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !initialPageLoaded }
         Handler(Looper.getMainLooper()).postDelayed({ initialPageLoaded = true }, 12_000)
         super.onCreate(savedInstanceState)
         WindowCompat.enableEdgeToEdge(window)
-        createNotificationChannel()
-        requestNotificationPermission()
 
         webView = WebView(this).apply {
             settings.apply {
@@ -244,28 +237,6 @@ class MainActivity : ComponentActivity() {
         }
         val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         return contentResolver.insert(collection, values)
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "kelo_social",
-                "Kelo Social",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Notifications de Kelo Social"
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-    }
-
-    private fun requestNotificationPermission() {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
