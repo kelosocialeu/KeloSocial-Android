@@ -1,26 +1,21 @@
 # Kelo Social Android
 
-Application Android native officielle de Kelo Social.
+Application Android de Kelo Social basée sur une **WebView**.
 
-- Interface : Kotlin et Jetpack Compose
-- Connexion : AT Protocol via le PDS Kelo Social
-- Session : stockage chiffré AES-GCM avec clé Android Keystore
-- Site de référence : https://kelosocial.eu
-- PDS : https://pds.kelosocial.eu
+- Site affiché : https://kelosocial.eu
+- Technologie : Android WebView intégrée dans une application Kotlin
+- JavaScript et stockage web activés pour le fonctionnement du site
+- Cookies activés pour conserver les sessions de connexion
+- Navigation Android « Retour » intégrée à l'historique du site
+- Liens e-mail, téléphone et SMS transmis aux applications Android correspondantes
 
-## Architecture actuelle
+## Mises à jour
 
-L'application utilise une interface Android native. Elle ne charge pas le site dans une WebView.
+Le contenu de l'application est chargé directement depuis le site Kelo Social. Les modifications et déploiements effectués sur https://kelosocial.eu sont donc visibles dans l'application sans devoir republier un APK pour chaque mise à jour du site.
 
-La base native comprend :
-- écran d'accueil avec choix connexion / création de compte ;
-- connexion par identifiant et mot de passe via le PDS ;
-- conservation chiffrée de la session sur l'appareil ;
-- fil Kelo Social et affichage des publications ;
-- création de publications texte ;
-- navigation Accueil, Découvrir, Réel, Messages et Profil.
+Un nouvel APK reste nécessaire uniquement lorsqu'une modification de l'application Android elle-même est effectuée (par exemple permissions, comportement WebView ou paramètres natifs).
 
-Les écrans Réel et Messages, ainsi que plusieurs fonctions avancées (Kelo ID QR/code, médias, interactions, notifications, recherche, paramètres et modération) restent à porter et à tester. Cette version ne doit donc pas être considérée comme ayant toutes les fonctions du site web.
+Le logo affiché dans l'interface est celui servi par le site web. Aucun logo provisoire en forme de « K » n'est ajouté à l'application. L'icône Android personnalisée pourra être intégrée à partir du fichier officiel du logo.
 
 ## Compilation automatique
 
