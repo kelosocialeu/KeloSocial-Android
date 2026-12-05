@@ -80,6 +80,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        activeWebView?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activeWebView?.onResume()
+    }
+
     @Deprecated("Deprecated in Android API; retained for compatibility")
     override fun onBackPressed() {
         val webView = activeWebView
@@ -88,6 +99,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         filePathCallback?.onReceiveValue(null)
+        activeWebView?.apply {
+            stopLoading()
+            loadUrl("about:blank")
+            removeAllViews()
+            destroy()
+        }
+        activeWebView = null
         filePathCallback = null
         super.onDestroy()
     }
