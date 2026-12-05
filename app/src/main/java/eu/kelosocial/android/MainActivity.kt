@@ -89,9 +89,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun KeloApp(onWebViewCreated: (WebView) -> Unit) {
     var showWebsite by remember { mutableStateOf(false) }
-    var logoLoaded by remember { mutableStateOf(false) }
-    var logoFailed by remember { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         // Keep the animated brand screen visible briefly, but never block startup on the CDN.
         delay(2600)
@@ -106,19 +103,13 @@ private fun KeloApp(onWebViewCreated: (WebView) -> Unit) {
         if (websiteVisible) {
             KeloWebViewScreen(onWebViewCreated)
         } else {
-            KeloSplashScreen(
-                onLogoLoaded = { logoLoaded = true },
-                onLogoFailed = { logoFailed = true }
-            )
+            KeloSplashScreen()
         }
     }
 }
 
 @Composable
-private fun KeloSplashScreen(
-    onLogoLoaded: () -> Unit,
-    onLogoFailed: () -> Unit
-) {
+private fun KeloSplashScreen() {
     var logoReady by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (logoReady) 1f else 0.82f,
@@ -149,9 +140,7 @@ private fun KeloSplashScreen(
                 when (state) {
                     is AsyncImagePainter.State.Success -> {
                         logoReady = true
-                        onLogoLoaded()
                     }
-                    is AsyncImagePainter.State.Error -> onLogoFailed()
                     else -> Unit
                 }
             }
