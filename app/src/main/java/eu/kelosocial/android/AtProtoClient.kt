@@ -89,7 +89,7 @@ object AtProtoClient {
 
     suspend fun createPost(session: KeloSession, text: String) = withContext(Dispatchers.IO) {
         val record = JSONObject()
-            .put("$type", "app.bsky.feed.post")
+            .put("\$type", "app.bsky.feed.post")
             .put("text", text)
             .put("createdAt", java.time.Instant.now().toString())
         val payload = JSONObject()
