@@ -368,11 +368,8 @@ private fun KeloWebViewScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         factory = { context ->
             val webView = WebView(context)
-            // Force le rechargement des ressources web à chaque ouverture :
-            // évite qu'une ancienne version JavaScript de Kelo Social reste en cache
-            // dans l'application après un déploiement du site.
-            // clearCache ne supprime ni les cookies ni le stockage local de session.
-            webView.clearCache(true)
+            // Conserver le cache HTTP normal : les ressources Next.js sont versionnées
+            // et peuvent être réutilisées entre les écrans, ce qui accélère la navigation.
             CookieManager.getInstance().apply {
                 setAcceptCookie(true)
                 setAcceptThirdPartyCookies(webView, true)
@@ -384,7 +381,7 @@ private fun KeloWebViewScreen(
                 settings.loadsImagesAutomatically = true
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 settings.setSupportMultipleWindows(false)
-                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.allowFileAccess = false
                 settings.allowContentAccess = true
