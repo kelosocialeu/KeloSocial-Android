@@ -21,34 +21,67 @@ class PushSyncWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+    private val http = OkHttpClient()
+
     override suspend fun doWork(): Result {
         val session = SecureSessionStore.read(applicationContext) ?: return Result.success()
         return try {
-            val payload = JSONObject()
-                .put("session", JSONObject()
-                    .put("did", session.did)
-                    .put("handle", session.handle)
-                    .put("accessJwt", session.accessJwt)
-                    .put("refreshJwt", session.refreshJwt)
-                    .put("pdsUrl", session.pdsUrl))
-            val request = Request.Builder()
-                .url("${KeloPush.SITE_URL}/api/push/sync")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .header("Accept", "application/json")
-                .build()
-            val response = OkHttpClient().newCall(request).execute()
-            response.use {
-                when {
-                    it.isSuccessful -> Result.success()
-                    it.code == 401 || it.code == 403 -> Result.success()
-                    it.code == 429 || it.code >= 500 -> Result.retry()
-                    else -> Result.failure()
-                }
+            var status = sync(session)
+            if (status == 401) {
+                val renewed = refreshSession(session) ?: return Result.success()
+                SecureSessionStore.save(applicationContext, renewed)
+                status = sync(renewed)
+            }
+
+            when {
+                status in 200..299 -> Result.success()
+                status == 401 || status == 403 -> Result.success()
+                status == 429 || status >= 500 -> Result.retry()
+                else -> Result.failure()
             }
         } catch (_: Exception) {
             Result.retry()
         }
     }
+
+    private fun sync(session: KeloSession): Int {
+        val payload = JSONObject().put("session", session.toJson())
+        val request = Request.Builder()
+            .url("${KeloPush.SITE_URL}/api/push/sync")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json")
+            .build()
+        return http.newCall(request).execute().use { it.code }
+    }
+
+    private fun refreshSession(session: KeloSession): KeloSession? {
+        val base = session.pdsUrl.trimEnd('/')
+        if (!base.startsWith("https://")) return null
+        val request = Request.Builder()
+            .url("$base/xrpc/com.atproto.server.refreshSession")
+            .post(ByteArray(0).toRequestBody(null))
+            .header("Authorization", "Bearer ${session.refreshJwt}")
+            .header("Accept", "application/json")
+            .build()
+
+        return http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val data = JSONObject(response.body?.string().orEmpty())
+            val did = data.optString("did")
+            val accessJwt = data.optString("accessJwt")
+            val refreshJwt = data.optString("refreshJwt")
+            val handle = data.optString("handle", session.handle)
+            if (did != session.did || accessJwt.isBlank() || refreshJwt.isBlank()) return@use null
+            KeloSession(did, handle, accessJwt, refreshJwt, session.pdsUrl)
+        }
+    }
+
+    private fun KeloSession.toJson() = JSONObject()
+        .put("did", did)
+        .put("handle", handle)
+        .put("accessJwt", accessJwt)
+        .put("refreshJwt", refreshJwt)
+        .put("pdsUrl", pdsUrl)
 
     companion object {
         private const val PERIODIC_NAME = "kelo_push_background_sync"
