@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
         KeloPush.ensureChannels(this)
         pendingUrl = KeloPush.consumeUrl(intent)
+        KeloPush.consumeNotificationId(intent)?.let { KeloPush.acknowledgeNotification(this, it) }
 
         setContent {
             KeloApp(
@@ -110,9 +111,40 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         KeloPush.consumeUrl(intent)?.let { pendingUrl = it }
+        KeloPush.consumeNotificationId(intent)?.let { KeloPush.acknowledgeNotification(this, it) }
     }
 
     private fun handlePushMessage(message: String?, reply: JavaScriptReplyProxy) {
+        if (message?.startsWith("{") == true) {
+            val payload = runCatching { JSONObject(message) }.getOrNull()
+            when (payload?.optString("type")) {
+                "session:store" -> {
+                    val session = payload.optJSONObject("session") ?: return
+                    val did = session.optString("did")
+                    val handle = session.optString("handle")
+                    val accessJwt = session.optString("accessJwt")
+                    val refreshJwt = session.optString("refreshJwt")
+                    val pdsUrl = session.optString("pdsUrl")
+                    if (did.startsWith("did:") && handle.isNotBlank() &&
+                        accessJwt.isNotBlank() && refreshJwt.isNotBlank() &&
+                        pdsUrl.startsWith("https://")
+                    ) {
+                        runCatching {
+                            SecureSessionStore.save(
+                                this,
+                                KeloSession(did, handle, accessJwt, refreshJwt, pdsUrl)
+                            )
+                        }
+                    }
+                    return
+                }
+                "session:clear" -> {
+                    SecureSessionStore.clear(this)
+                    return
+                }
+            }
+        }
+
         when (message) {
             "push:register" -> {
                 if (Build.VERSION.SDK_INT >= 33 &&
