@@ -368,7 +368,7 @@ private fun KeloWebViewScreen(
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.allowFileAccess = false
                 settings.allowContentAccess = true
-                webChromeClient = webChromeClient
+                this.webChromeClient = webChromeClient
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
