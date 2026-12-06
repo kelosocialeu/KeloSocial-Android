@@ -1,7 +1,10 @@
 package eu.kelosocial.android
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -12,16 +15,14 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,16 +33,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private const val KELO_URL = "https://kelosocial.eu"
 private const val KELO_LOGO_URL = "https://kelosocial.sirv.com/logo.png"
 
 class MainActivity : ComponentActivity() {
     private var keloWebView: WebView? = null
+    private var pendingUrl by mutableStateOf<String?>(null)
+    private var pendingPushReply: JavaScriptReplyProxy? = null
+    private var permissionRequestInFlight = false
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            permissionRequestInFlight = false
+            val reply = pendingPushReply
+            pendingPushReply = null
+            if (granted && reply != null) {
+                sendFcmToken(reply)
+            } else {
+                runCatching {
+                    reply?.postMessage(JSONObject().put("type", "permission-denied").toString())
+                }
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +76,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         window.setBackgroundDrawableResource(android.R.color.black)
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
@@ -60,8 +86,16 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
 
+        KeloPush.ensureChannels(this)
+        pendingUrl = KeloPush.consumeUrl(intent)
+
         setContent {
-            KeloApp(onWebViewCreated = { webView -> keloWebView = webView })
+            KeloApp(
+                pendingUrl = pendingUrl,
+                onPendingUrlConsumed = { pendingUrl = null },
+                onWebViewCreated = { webView -> keloWebView = webView },
+                onPushMessage = { message, reply -> handlePushMessage(message, reply) }
+            )
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -72,7 +106,53 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        KeloPush.consumeUrl(intent)?.let { pendingUrl = it }
+    }
+
+    private fun handlePushMessage(message: String?, reply: JavaScriptReplyProxy) {
+        when (message) {
+            "push:register" -> {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingPushReply = reply
+                    if (!permissionRequestInFlight) {
+                        permissionRequestInFlight = true
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                } else {
+                    sendFcmToken(reply)
+                }
+            }
+
+            "push:unregister" -> {
+                KeloPush.deleteToken {
+                    runCatching {
+                        reply.postMessage(JSONObject().put("type", "fcm-token-deleted").toString())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendFcmToken(reply: JavaScriptReplyProxy) {
+        KeloPush.fetchToken { token ->
+            val response = if (token != null) {
+                JSONObject().put("type", "fcm-token").put("token", token)
+            } else {
+                JSONObject().put("type", "fcm-token-error")
+            }
+            // The token is returned only to the authenticated page that requested it.
+            runCatching { reply.postMessage(response.toString()) }
+        }
+    }
+
     override fun onDestroy() {
+        pendingPushReply = null
         keloWebView?.apply {
             stopLoading()
             webChromeClient = null
@@ -84,20 +164,33 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun KeloApp(onWebViewCreated: (WebView) -> Unit) {
+private fun KeloApp(
+    pendingUrl: String?,
+    onPendingUrlConsumed: () -> Unit,
+    onWebViewCreated: (WebView) -> Unit,
+    onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
+) {
     var showWebsite by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        // Temporary plain logo screen; the custom animation can be added later.
+        // Keep the existing temporary logo screen; the custom animation can be added later.
         delay(900)
         showWebsite = true
     }
 
     if (showWebsite) {
-        KeloWebViewScreen(onWebViewCreated)
+        KeloWebViewScreen(
+            pendingUrl,
+            onPendingUrlConsumed,
+            onWebViewCreated,
+            onPushMessage
+        )
     } else {
         Box(
-            modifier = Modifier.fillMaxSize().background(Color.White).windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(
@@ -112,9 +205,16 @@ private fun KeloApp(onWebViewCreated: (WebView) -> Unit) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
+private fun KeloWebViewScreen(
+    pendingUrl: String?,
+    onPendingUrlConsumed: () -> Unit,
+    onWebViewCreated: (WebView) -> Unit,
+    onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
+) {
     AndroidView(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         factory = { context ->
             val webView = WebView(context)
             CookieManager.getInstance().apply {
@@ -142,15 +242,45 @@ private fun KeloWebViewScreen(onWebViewCreated: (WebView) -> Unit) {
                         return when (uri.scheme?.lowercase()) {
                             "http", "https" -> false
                             "mailto", "tel", "sms" -> {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                }
                                 true
                             }
                             else -> true
                         }
                     }
                 }
+
+                // Secure bridge: exact site origin and main frame only.
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                    WebViewCompat.addWebMessageListener(
+                        this,
+                        "KeloAndroid",
+                        setOf("https://kelosocial.eu")
+                    ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+                        val trustedOrigin = sourceOrigin.scheme.equals("https", true) &&
+                            sourceOrigin.host.equals("kelosocial.eu", true) &&
+                            (sourceOrigin.port == -1 || sourceOrigin.port == 443)
+                        if (isMainFrame && trustedOrigin) {
+                            onPushMessage(message.data, replyProxy)
+                        }
+                    }
+                }
+
                 onWebViewCreated(this)
-                loadUrl(KELO_URL)
+                tag = "init"
+            }
+        },
+        update = { view ->
+            val target = pendingUrl
+            if (view.tag == "init") {
+                view.tag = "ready"
+                view.loadUrl(target ?: KELO_URL)
+                if (target != null) onPendingUrlConsumed()
+            } else if (target != null) {
+                view.loadUrl(target)
+                onPendingUrlConsumed()
             }
         }
     )
