@@ -53,11 +53,13 @@ object SecureSessionStore {
             .putString(VALUE, Base64.encodeToString(packed, Base64.NO_WRAP))
             .apply()
         state.value = session
+        PushSyncWorker.schedule(context)
     }
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(VALUE).apply()
         state.value = null
+        PushSyncWorker.cancel(context)
     }
 
     private fun getKey(): SecretKey {
