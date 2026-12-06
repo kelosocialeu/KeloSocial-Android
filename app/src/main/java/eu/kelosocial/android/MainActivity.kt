@@ -25,7 +25,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
@@ -42,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -362,10 +367,13 @@ private fun KeloWebViewScreen(
     webChromeClient: WebChromeClient,
     onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
 ) {
+    var externalPage by remember { mutableStateOf(false) }
+    var currentWebView by remember { mutableStateOf<WebView?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
     AndroidView(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier.fillMaxSize(),
         factory = { context ->
             val webView = WebView(context)
             // Conserver le cache HTTP normal : les ressources Next.js sont versionnées
@@ -388,6 +396,8 @@ private fun KeloWebViewScreen(
                 this.webChromeClient = webChromeClient
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        val host = Uri.parse(url).host.orEmpty().lowercase()
+                        externalPage = !(host == "kelosocial.eu" || host.endsWith(".kelosocial.eu"))
                         Log.i("KeloWebView", "Page started: ${Uri.parse(url).path}")
                     }
 
@@ -465,6 +475,7 @@ private fun KeloWebViewScreen(
                     }
                 }
 
+                currentWebView = this
                 onWebViewCreated(this)
                 tag = "init"
             }
@@ -481,4 +492,63 @@ private fun KeloWebViewScreen(
             }
         }
     )
+    if (externalPage) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF171923))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            androidx.compose.material3.Text(
+                text = "×",
+                color = Color.White,
+                fontSize = androidx.compose.ui.unit.TextUnit.Unspecified,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    externalPage = false
+                    currentWebView?.loadUrl(KELO_URL)
+                }.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+            androidx.compose.material3.Text(
+                text = Uri.parse(currentWebView?.url.orEmpty()).host.orEmpty(),
+                color = Color.White,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                maxLines = 1
+            )
+            androidx.compose.material3.Text(
+                text = "↻",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { currentWebView?.reload() }.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+            Box {
+                androidx.compose.material3.Text(
+                    text = "⋮",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { menuExpanded = true }.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                androidx.compose.material3.DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { androidx.compose.material3.Text("Actualiser") },
+                        onClick = { menuExpanded = false; currentWebView?.reload() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { androidx.compose.material3.Text("Ouvrir dans le navigateur") },
+                        onClick = {
+                            menuExpanded = false
+                            currentWebView?.url?.let { link ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+    }
 }
