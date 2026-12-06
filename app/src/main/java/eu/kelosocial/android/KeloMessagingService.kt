@@ -44,7 +44,14 @@ class KeloMessagingService : FirebaseMessagingService() {
         } else {
             data["body"].orEmpty()
         }
-        val url = KeloPush.safeUrl(data["url"]) ?: KeloPush.SITE_URL
+        // Les notifications de chat ouvrent la boîte de réception. Toutes les
+        // notifications d'activité (likes, réponses, abonnements, etc.) ouvrent
+        // le centre de notifications plutôt qu'une page isolée.
+        val url = if (isPrivateMessage) {
+            "${KeloPush.SITE_URL}/messages"
+        } else {
+            "${KeloPush.SITE_URL}/notifications"
+        }
         val notificationId = (data["id"]?.takeIf { it.isNotBlank() } ?: "$type|$url|$body").hashCode()
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
