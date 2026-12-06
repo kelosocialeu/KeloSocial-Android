@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -367,6 +368,7 @@ private fun KeloWebViewScreen(
     webChromeClient: WebChromeClient,
     onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
 ) {
+    val appContext = LocalContext.current
     var externalPage by remember { mutableStateOf(false) }
     var currentWebView by remember { mutableStateOf<WebView?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -503,7 +505,6 @@ private fun KeloWebViewScreen(
             androidx.compose.material3.Text(
                 text = "×",
                 color = Color.White,
-                fontSize = androidx.compose.ui.unit.TextUnit.Unspecified,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable {
                     externalPage = false
@@ -542,7 +543,7 @@ private fun KeloWebViewScreen(
                         onClick = {
                             menuExpanded = false
                             currentWebView?.url?.let { link ->
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                                runCatching { appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
                             }
                         }
                     )
