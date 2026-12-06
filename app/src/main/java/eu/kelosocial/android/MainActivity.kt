@@ -4,10 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -54,6 +57,36 @@ class MainActivity : ComponentActivity() {
     private var pendingUrl by mutableStateOf<String?>(null)
     private var pendingPushReply: JavaScriptReplyProxy? = null
     private var permissionRequestInFlight = false
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = pendingFileChooser
+            pendingFileChooser = null
+            val files = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            callback?.onReceiveValue(files)
+        }
+
+    private val mediaPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val request = pendingWebPermissionRequest
+            pendingWebPermissionRequest = null
+            if (request != null) {
+                val allowed = request.resources.filter { resource ->
+                    when (resource) {
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                            grants[Manifest.permission.CAMERA] == true ||
+                                ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                            grants[Manifest.permission.RECORD_AUDIO] == true ||
+                                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        else -> false
+                    }
+                }
+                if (allowed.isNotEmpty()) request.grant(allowed.toTypedArray()) else request.deny()
+            }
+        }
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -95,6 +128,7 @@ class MainActivity : ComponentActivity() {
                 pendingUrl = pendingUrl,
                 onPendingUrlConsumed = { pendingUrl = null },
                 onWebViewCreated = { webView -> keloWebView = webView },
+                webChromeClient = createKeloWebChromeClient(),
                 onPushMessage = { message, reply -> handlePushMessage(message, reply) }
             )
         }
@@ -171,6 +205,69 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun createKeloWebChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?
+        ): Boolean {
+            pendingFileChooser?.onReceiveValue(null)
+            pendingFileChooser = filePathCallback ?: return false
+            return try {
+                val intent = fileChooserParams?.createIntent()
+                    ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+                fileChooserLauncher.launch(intent)
+                true
+            } catch (_: Exception) {
+                pendingFileChooser?.onReceiveValue(null)
+                pendingFileChooser = null
+                false
+            }
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            runOnUiThread {
+                val trusted = request.origin.scheme.equals("https", true) &&
+                    request.origin.host.equals("kelosocial.eu", true) &&
+                    (request.origin.port == -1 || request.origin.port == 443)
+                if (!trusted) {
+                    request.deny()
+                    return@runOnUiThread
+                }
+
+                val requested = request.resources.filter {
+                    it == PermissionRequest.RESOURCE_VIDEO_CAPTURE ||
+                        it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                }
+                if (requested.isEmpty()) {
+                    request.deny()
+                    return@runOnUiThread
+                }
+
+                val missing = buildList {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in requested &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                    ) add(Manifest.permission.CAMERA)
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in requested &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) add(Manifest.permission.RECORD_AUDIO)
+                }
+
+                if (missing.isEmpty()) {
+                    request.grant(requested.toTypedArray())
+                } else {
+                    pendingWebPermissionRequest?.deny()
+                    pendingWebPermissionRequest = request
+                    mediaPermissionLauncher.launch(missing.toTypedArray())
+                }
+            }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingWebPermissionRequest == request) pendingWebPermissionRequest = null
+        }
+    }
+
     private fun sendFcmToken(reply: JavaScriptReplyProxy) {
         KeloPush.fetchToken { token ->
             val response = if (token != null) {
@@ -185,6 +282,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         pendingPushReply = null
+        pendingFileChooser?.onReceiveValue(null)
+        pendingFileChooser = null
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
         keloWebView?.apply {
             stopLoading()
             webChromeClient = null
@@ -200,6 +301,7 @@ private fun KeloApp(
     pendingUrl: String?,
     onPendingUrlConsumed: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
+    webChromeClient: WebChromeClient,
     onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
 ) {
     var showWebsite by remember { mutableStateOf(false) }
@@ -215,6 +317,7 @@ private fun KeloApp(
             pendingUrl,
             onPendingUrlConsumed,
             onWebViewCreated,
+            webChromeClient,
             onPushMessage
         )
     } else {
@@ -241,6 +344,7 @@ private fun KeloWebViewScreen(
     pendingUrl: String?,
     onPendingUrlConsumed: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
+    webChromeClient: WebChromeClient,
     onPushMessage: (String?, JavaScriptReplyProxy) -> Unit
 ) {
     AndroidView(
@@ -264,7 +368,7 @@ private fun KeloWebViewScreen(
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.allowFileAccess = false
                 settings.allowContentAccess = true
-                webChromeClient = WebChromeClient()
+                webChromeClient = webChromeClient
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
