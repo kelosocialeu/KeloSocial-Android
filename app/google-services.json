@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "971762556112",
+    "project_id": "kelo-social-53223",
+    "storage_bucket": "kelo-social-53223.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:971762556112:android:34879573df54dbc91b52d5",
+        "android_client_info": {
+          "package_name": "eu.kelosocial.android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBJHXRaBV6wmBJLHQ1cafmWR83JGh15PM4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
