@@ -52,6 +52,9 @@ class KeloMessagingService : FirebaseMessagingService() {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(KeloPush.EXTRA_URL, url)
+            data["id"]?.takeIf { it.isNotBlank() }?.let {
+                putExtra(KeloPush.EXTRA_NOTIFICATION_ID, it)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             this,
