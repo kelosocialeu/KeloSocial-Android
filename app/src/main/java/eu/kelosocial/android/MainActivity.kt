@@ -7,7 +7,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebChromeClient
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -206,6 +211,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun createKeloWebChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+            if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR ||
+                message.messageLevel() == ConsoleMessage.MessageLevel.WARNING
+            ) {
+                // Do not log page contents, credentials, or message text.
+                Log.w("KeloWebView", "JS ${message.messageLevel()} at ${message.sourceId().substringAfterLast('/')}: ${message.lineNumber()}")
+            }
+            return true
+        }
+
         override fun onShowFileChooser(
             webView: WebView?,
             filePathCallback: ValueCallback<Array<Uri>>?,
@@ -375,6 +390,50 @@ private fun KeloWebViewScreen(
                 settings.allowContentAccess = true
                 this.webChromeClient = webChromeClient
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        Log.i("KeloWebView", "Page started: ${Uri.parse(url).path}")
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        Log.i("KeloWebView", "Page finished: ${Uri.parse(url).path}")
+                        // Capture only layout diagnostics for the conversation header and message area.
+                        if (Uri.parse(url).host.equals("kelosocial.eu", true) &&
+                            Uri.parse(url).path.orEmpty().startsWith("/messages/")
+                        ) {
+                            view.evaluateJavascript(
+                                "(function(){var sels=['header','main','[data-testid*=message]','[class*=message]','textarea','[contenteditable=true]'];return JSON.stringify(sels.map(function(s){var e=document.querySelector(s);if(!e)return {selector:s,found:false};var r=e.getBoundingClientRect();var st=getComputedStyle(e);return {selector:s,found:true,w:Math.round(r.width),h:Math.round(r.height),display:st.display,visibility:st.visibility,opacity:st.opacity}}))})()"
+                            ) { result -> Log.i("KeloWebView", "Conversation layout: $result") }
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: WebResourceError
+                    ) {
+                        if (request.isForMainFrame) {
+                            Log.e("KeloWebView", "Main-frame load error: ${error.errorCode} ${error.description}")
+                        }
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        response: WebResourceResponse
+                    ) {
+                        if (request.isForMainFrame) {
+                            Log.e("KeloWebView", "Main-frame HTTP error: ${response.statusCode} for ${request.url.path}")
+                        }
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: RenderProcessGoneDetail
+                    ): Boolean {
+                        Log.e("KeloWebView", "WebView renderer exited; crashed=${detail.didCrash()}")
+                        return true
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: WebResourceRequest
