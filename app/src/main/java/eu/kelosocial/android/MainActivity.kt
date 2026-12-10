@@ -385,6 +385,10 @@ private fun KeloWebViewScreen(
                 setAcceptThirdPartyCookies(webView, true)
             }
             webView.apply {
+                // Fetch a fresh page after a website deployment without clearing login cookies,
+                // localStorage, or the user's saved display preferences.
+                clearCache(true)
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
@@ -405,6 +409,14 @@ private fun KeloWebViewScreen(
 
                     override fun onPageFinished(view: WebView, url: String) {
                         Log.i("KeloWebView", "Page finished: ${Uri.parse(url).path}")
+                        // The first document load bypasses stale HTTP cache; subsequent navigation
+                        // returns to normal caching. Cookies and DOM/local storage remain untouched.
+                        view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        if (Uri.parse(url).host.equals("kelosocial.eu", true)) {
+                            view.evaluateJavascript(
+                                "(function(){var e=document.querySelector('.kelo-christmas-active');var h=document.documentElement;var s=e?getComputedStyle(e):null;return JSON.stringify({christmasElement:!!e,christmasPreference:(function(){try{return JSON.parse(localStorage.getItem('kelo.display.preferences')||'{}').christmasMode||'auto'}catch(_){return 'unreadable'}})(),rootClass:h.className,overlayDisplay:s?s.display:null,overlayVisibility:s?s.visibility:null,overlayZIndex:s?s.zIndex:null,viewportWidth:innerWidth,viewportHeight:innerHeight})})()"
+                            ) { result -> Log.i("KeloWebView", "Christmas display: $result") }
+                        }
                         // Capture only layout diagnostics for the conversation header and message area.
                         if (Uri.parse(url).host.equals("kelosocial.eu", true) &&
                             Uri.parse(url).path.orEmpty().startsWith("/messages/")
